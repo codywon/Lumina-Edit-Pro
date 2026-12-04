@@ -1,16 +1,12 @@
 export {
-  closeNativeWindow,
   createNativeClient,
   getNativeCliOpenFile,
-  minimizeNativeWindow,
   nativeClient,
   networkDownloadAsset,
   networkFetchText,
   openNativeDefaultAppsSettings,
   setNativeAsDefaultEditor,
   setNativeWindowTitle,
-  startNativeWindowDrag,
-  toggleMaximizeNativeWindow,
 } from './client';
 export { isTauriRuntime } from './environment';
 export { getNativeInvoke } from './invoke';

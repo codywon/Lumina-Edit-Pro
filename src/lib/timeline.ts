@@ -10,6 +10,8 @@ export interface HistorySnapshot {
 
 const STORAGE_PREFIX = 'lumina_history_';
 const MAX_SNAPSHOTS_PER_DOC = 30;
+export const MAX_SINGLE_SNAPSHOT_CHARS = 500_000;
+export const MAX_TOTAL_HISTORY_CHARS = 1_500_000;
 
 function formatTimestamp(time: number): string {
   const d = new Date(time);
@@ -40,13 +42,67 @@ export function getSnapshots(docKey: string): HistorySnapshot[] {
   }
 }
 
+function getTotalHistoryChars(excludeKey?: string): number {
+  let total = 0;
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && key.startsWith(STORAGE_PREFIX) && key !== excludeKey) {
+      total += (localStorage.getItem(key) || '').length;
+    }
+  }
+  return total;
+}
+
+function evictOldestSnapshot(excludeKey?: string): boolean {
+  let oldestKey: string | null = null;
+  let oldestIndex = -1;
+  let oldestTs = Infinity;
+  let oldestList: HistorySnapshot[] | null = null;
+
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (!key || !key.startsWith(STORAGE_PREFIX) || key === excludeKey) continue;
+    try {
+      const list = JSON.parse(localStorage.getItem(key) || '[]') as HistorySnapshot[];
+      list.forEach((snap, idx) => {
+        if (snap.timestamp < oldestTs) {
+          oldestTs = snap.timestamp;
+          oldestKey = key;
+          oldestIndex = idx;
+          oldestList = list;
+        }
+      });
+    } catch {
+      localStorage.removeItem(key);
+      return true;
+    }
+  }
+
+  if (!oldestKey || !oldestList || oldestIndex < 0) {
+    return false;
+  }
+
+  oldestList.splice(oldestIndex, 1);
+  if (oldestList.length === 0) {
+    localStorage.removeItem(oldestKey);
+  } else {
+    localStorage.setItem(oldestKey, JSON.stringify(oldestList));
+  }
+  return true;
+}
+
 export function saveSnapshot(
   docKey: string,
   content: string,
   source: 'save' | 'auto' | 'manual' = 'save'
 ): HistorySnapshot | null {
   if (!docKey || !content || content.trim().length === 0) return null;
+  if (content.length > MAX_SINGLE_SNAPSHOT_CHARS) {
+    console.warn('Snapshot skipped: document exceeds maximum snapshot size budget');
+    return null;
+  }
 
+  const targetKey = `${STORAGE_PREFIX}${docKey}`;
   try {
     const snapshots = getSnapshots(docKey);
     const now = Date.now();
@@ -69,9 +125,35 @@ export function saveSnapshot(
       content,
     };
 
-    const updated = [newSnapshot, ...snapshots].slice(0, MAX_SNAPSHOTS_PER_DOC);
-    localStorage.setItem(`${STORAGE_PREFIX}${docKey}`, JSON.stringify(updated));
-    return newSnapshot;
+    let updated = [newSnapshot, ...snapshots].slice(0, MAX_SNAPSHOTS_PER_DOC);
+    let serialized = JSON.stringify(updated);
+
+    // Enforce global localStorage budget so timeline never crowds out user settings or AI keys
+    while (getTotalHistoryChars(targetKey) + serialized.length > MAX_TOTAL_HISTORY_CHARS) {
+      if (evictOldestSnapshot(targetKey)) continue;
+      if (updated.length > 1) {
+        updated = updated.slice(0, -1);
+        serialized = JSON.stringify(updated);
+        continue;
+      }
+      break;
+    }
+
+    for (let attempt = 0; attempt < 10; attempt++) {
+      try {
+        localStorage.setItem(targetKey, serialized);
+        return newSnapshot;
+      } catch {
+        if (evictOldestSnapshot(targetKey)) continue;
+        if (updated.length > 1) {
+          updated = updated.slice(0, -1);
+          serialized = JSON.stringify(updated);
+          continue;
+        }
+        return null;
+      }
+    }
+    return null;
   } catch (e) {
     console.warn('Failed to save history snapshot (storage quota may be full):', e);
     return null;

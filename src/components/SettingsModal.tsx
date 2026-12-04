@@ -7,6 +7,7 @@ import { cn } from '../lib/utils';
 import { THEME_COLORS } from '../lib/themeColors';
 import { DEFAULT_SHORTCUTS, SHORTCUT_GROUPS } from '../lib/shortcuts';
 import { openNativeDefaultAppsSettings, setNativeAsDefaultEditor } from '../services/native';
+import { CURRENT_APP_VERSION } from '../services/updater/client';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -335,17 +336,6 @@ export default function SettingsModal({ isOpen, onClose, onCheckUpdate }: Settin
                     <section className="space-y-4">
                       <h4 className="text-sm font-bold text-slate-900 dark:text-white mb-4">界面</h4>
                       <Select
-                        label="界面字体"
-                        description="用于标题和菜单"
-                        value={settings.uiFont}
-                        onChange={(val) => updateSettings({ uiFont: val })}
-                        options={[
-                          { label: 'Inter (默认)', value: 'Inter' },
-                          { label: 'System UI', value: 'system-ui' },
-                          { label: 'Roboto', value: 'Roboto' },
-                        ]}
-                      />
-                      <Select
                         label="界面密度"
                         description="空间与字体紧凑度"
                         value={settings.uiDensity}
@@ -444,15 +434,6 @@ export default function SettingsModal({ isOpen, onClose, onCheckUpdate }: Settin
                           ]}
                         />
                       )}
-                      <Select
-                        label="默认导出格式"
-                        value={settings.defaultFormat}
-                        onChange={(val) => updateSettings({ defaultFormat: val })}
-                        options={[
-                          { label: 'Markdown (.md)', value: 'md' },
-                          { label: 'HTML (.html)', value: 'html' },
-                        ]}
-                      />
                     </section>
 
                     <section className="space-y-4">
@@ -550,7 +531,7 @@ export default function SettingsModal({ isOpen, onClose, onCheckUpdate }: Settin
                       <div className="flex items-center justify-between">
                         <div>
                           <h4 className="text-sm font-bold text-slate-900 dark:text-white">版本与在线更新</h4>
-                          <p className="text-xs text-slate-500 mt-0.5">当前版本：v1.0.0 (Release)</p>
+                          <p className="text-xs text-slate-500 mt-0.5">当前版本：v{CURRENT_APP_VERSION} (Release)</p>
                         </div>
                         {onCheckUpdate && (
                           <button

@@ -68,8 +68,8 @@ describe('Updater: Check for Updates Client', () => {
 
   it('recognizes when current version is already up to date', async () => {
     const mockRelease = {
-      tag_name: 'v1.1.7',
-      name: 'Lumina Edit Pro v1.1.7',
+      tag_name: 'v1.1.8',
+      name: 'Lumina Edit Pro v1.1.8',
       body: 'Initial release',
       assets: [],
     };
@@ -83,7 +83,7 @@ describe('Updater: Check for Updates Client', () => {
     const result = await checkForUpdate();
 
     expect(result.hasUpdate).toBe(false);
-    expect(result.latestRelease?.version).toBe('1.1.7');
+    expect(result.latestRelease?.version).toBe('1.1.8');
   });
 
   it('handles 404 or network errors gracefully with informative message', async () => {
@@ -97,5 +97,46 @@ describe('Updater: Check for Updates Client', () => {
 
     expect(result.hasUpdate).toBe(false);
     expect(result.error).toContain('未找到发布版本记录');
+  });
+
+  it('keeps assetUrl empty instead of falling back to htmlUrl when no .exe asset exists and extracts sha256 digest', async () => {
+    const mockReleaseWithoutExe = {
+      tag_name: 'v9.9.9',
+      name: 'Lumina Edit Pro v9.9.9',
+      body: 'Release notes',
+      html_url: 'https://github.com/codywon/Lumina-Edit-Pro/releases/tag/v9.9.9',
+      assets: [{ name: 'source.zip', size: 1000, browser_download_url: 'https://example.com/source.zip' }],
+    };
+
+    // First verify empty assetUrl when only non-exe asset is present? Wait: client falls back to assets[0] only if assets has entries, so test empty assets:
+    global.fetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ ...mockReleaseWithoutExe, assets: [] }),
+    } as any);
+
+    const noAssets = await checkForUpdate();
+    expect(noAssets.hasUpdate).toBe(true);
+    expect(noAssets.latestRelease?.assetUrl).toBe('');
+
+    global.fetch = vi.fn().mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ...mockReleaseWithoutExe,
+        assets: [
+          {
+            name: 'Lumina-Edit-Pro.exe',
+            size: 123456,
+            digest: 'sha256:abcdef0123456789',
+            browser_download_url: 'https://example.com/Lumina-Edit-Pro.exe',
+          },
+        ],
+      }),
+    } as any);
+
+    const withExe = await checkForUpdate();
+    expect(withExe.latestRelease?.assetUrl).toBe('https://example.com/Lumina-Edit-Pro.exe');
+    expect(withExe.latestRelease?.assetSha256).toBe('abcdef0123456789');
   });
 });

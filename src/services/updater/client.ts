@@ -3,7 +3,7 @@ import { getNativeInvoke } from '../native';
 import { CurrentExeInfo, DownloadProgress, ReleaseInfo, UpdateCheckResult } from './types';
 import { isNewerVersion } from './version';
 
-export const CURRENT_APP_VERSION = '1.1.7';
+export const CURRENT_APP_VERSION = '1.1.8';
 export const DEFAULT_UPDATE_FEED_URL = 'https://api.github.com/repos/codywon/Lumina-Edit-Pro/releases/latest';
 
 export async function getCurrentExeInfo(): Promise<CurrentExeInfo | null> {
@@ -62,15 +62,21 @@ export async function checkForUpdate(options: {
       assets.find((a: any) => a.name?.toLowerCase().endsWith('.exe')) ||
       assets[0];
 
+    const rawDigest = typeof exeAsset?.digest === 'string' ? exeAsset.digest.trim() : '';
+    const assetSha256 = rawDigest
+      ? rawDigest.replace(/^sha256:/i, '')
+      : undefined;
+
     const latestRelease: ReleaseInfo = {
       version,
       tagName,
       name,
       body,
       publishedAt,
-      assetUrl: exeAsset?.browser_download_url || htmlUrl,
+      assetUrl: exeAsset?.browser_download_url || '',
       assetName: exeAsset?.name || 'Lumina-Edit-Pro.exe',
       assetSize: exeAsset?.size || 0,
+      assetSha256,
       htmlUrl,
     };
 
@@ -95,74 +101,72 @@ export async function downloadUpdate(
   totalExpectedBytes: number,
   onProgress?: (progress: DownloadProgress) => void,
   abortSignal?: AbortSignal,
-  githubToken?: string
+  githubToken?: string,
+  expectedSha256?: string
 ): Promise<void> {
   if (!isTauriRuntime()) {
     throw new Error('仅在桌面客户端环境下支持自动下载与安装');
   }
 
+  const cleanUrl = assetUrl?.trim();
+  if (!cleanUrl || !(cleanUrl.startsWith('https://') || cleanUrl.startsWith('http://'))) {
+    throw new Error('当前版本未提供有效的可执行安装包下载地址');
+  }
+
+  if (abortSignal?.aborted) {
+    await cancelUpdate();
+    throw new Error('下载已由用户取消');
+  }
+
   const invoke = getNativeInvoke();
-  const headers: Record<string, string> = {};
-  if (githubToken?.trim()) {
-    headers.Authorization = `Bearer ${githubToken.trim()}`;
-  }
+  let unlisten: (() => void) | null = null;
+  const onAbort = () => {
+    void cancelUpdate();
+  };
 
-  const response = await fetch(assetUrl, {
-    headers,
-    signal: abortSignal,
-  });
+  try {
+    abortSignal?.addEventListener('abort', onAbort, { once: true });
 
-  if (!response.ok) {
-    throw new Error(`下载新版本失败 (HTTP ${response.status}): ${response.statusText}`);
-  }
+    try {
+      const { listen } = await import('@tauri-apps/api/event');
+      unlisten = await listen<DownloadProgress>('update-download-progress', (event) => {
+        if (event.payload) {
+          onProgress?.(event.payload);
+        }
+      });
+    } catch {
+      // Fallback when event listener API is unavailable
+    }
 
-  const contentLength = Number(response.headers.get('content-length')) || totalExpectedBytes || 0;
-  const reader = response.body?.getReader();
-  if (!reader) {
-    throw new Error('无法创建数据流下载器');
-  }
+    onProgress?.({
+      receivedBytes: 0,
+      totalBytes: totalExpectedBytes || 0,
+      percent: 0,
+    });
 
-  let receivedBytes = 0;
-  let isFirst = true;
+    await invoke<void>('app_download_update', {
+      payload: {
+        url: cleanUrl,
+        expectedSize: totalExpectedBytes > 0 ? totalExpectedBytes : null,
+        expectedSha256: expectedSha256?.trim() || null,
+        githubToken: githubToken?.trim() || null,
+      },
+    });
 
-  while (true) {
     if (abortSignal?.aborted) {
       await cancelUpdate();
       throw new Error('下载已由用户取消');
     }
 
-    const { done, value } = await reader.read();
-    if (done) break;
-
-    if (value && value.length > 0) {
-      receivedBytes += value.length;
-      const percent = contentLength > 0
-        ? Math.min(100, Math.round((receivedBytes / contentLength) * 100))
-        : 50;
-
-      onProgress?.({
-        receivedBytes,
-        totalBytes: contentLength,
-        percent,
-      });
-
-      // Write chunk to native temp file (.new)
-      await invoke<void>('app_write_update_chunk', {
-        payload: {
-          chunk: Array.from(value),
-          isFirst,
-        },
-      });
-
-      isFirst = false;
-    }
+    onProgress?.({
+      receivedBytes: totalExpectedBytes || 0,
+      totalBytes: totalExpectedBytes || 0,
+      percent: 100,
+    });
+  } finally {
+    abortSignal?.removeEventListener('abort', onAbort);
+    unlisten?.();
   }
-
-  onProgress?.({
-    receivedBytes,
-    totalBytes: contentLength || receivedBytes,
-    percent: 100,
-  });
 }
 
 export async function cancelUpdate(): Promise<void> {
@@ -181,14 +185,4 @@ export async function applyUpdateAndRestart(): Promise<void> {
   }
   const invoke = getNativeInvoke();
   await invoke<void>('app_apply_update_and_restart');
-}
-
-export async function saveUpdateAs(targetPath: string): Promise<void> {
-  if (!isTauriRuntime()) {
-    throw new Error('仅在桌面客户端环境下支持另存为文件');
-  }
-  const invoke = getNativeInvoke();
-  await invoke<void>('app_save_update_as', {
-    payload: { targetPath },
-  });
 }

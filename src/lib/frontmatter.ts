@@ -21,7 +21,7 @@ export function parseFrontmatter(markdown: string): ParsedMarkdown {
   }
 
   // 1. Standard YAML frontmatter
-  const match = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+  const match = markdown.match(/^---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*\r?\n?/);
   if (match) {
     const rawYaml = match[1];
     const body = markdown.slice(match[0].length);
@@ -99,4 +99,9 @@ export function stringifyFrontmatter(data: FrontmatterData, body: string): strin
   lines.push('---');
   lines.push('');
   return `${lines.join('\n')}${body.replace(/^\n+/, '')}`;
+}
+
+export function composeMarkdownWithFrontmatter(rawYaml: string | null | undefined, body: string): string {
+  if (!rawYaml) return body;
+  return `---\n${rawYaml}\n---\n\n${body.replace(/^\n+/, '')}`;
 }

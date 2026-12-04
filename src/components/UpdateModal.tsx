@@ -1,11 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Sparkles, Download, ArrowUpCircle, Check, AlertCircle, RefreshCw, ExternalLink, Loader2, Save } from 'lucide-react';
+import { X, Download, ArrowUpCircle, Check, AlertCircle, RefreshCw, ExternalLink, Loader2 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ReleaseInfo, DownloadProgress } from '../services/updater/types';
-import { CURRENT_APP_VERSION, downloadUpdate, cancelUpdate, applyUpdateAndRestart, saveUpdateAs } from '../services/updater/client';
+import { CURRENT_APP_VERSION, downloadUpdate, cancelUpdate, applyUpdateAndRestart } from '../services/updater/client';
 import { isTauriRuntime } from '../services/native';
+import { useSettings } from '../contexts/SettingsContext';
 
 interface UpdateModalProps {
   isOpen: boolean;
@@ -36,6 +37,7 @@ export default function UpdateModal({
   release,
   showToast,
 }: UpdateModalProps) {
+  const { settings } = useSettings();
   const [status, setStatus] = useState<'idle' | 'downloading' | 'ready' | 'error'>('idle');
   const [progress, setProgress] = useState<DownloadProgress>({ receivedBytes: 0, totalBytes: 0, percent: 0 });
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -58,7 +60,10 @@ export default function UpdateModal({
 
   const handleStartDownload = async () => {
     if (!release?.assetUrl) {
-      showToast?.('未找到下载文件链接', 'error');
+      const msg = '当前版本暂未附带可直接更新的桌面安装文件，请前往 GitHub 查看';
+      setStatus('error');
+      setErrorMessage(msg);
+      showToast?.(msg, 'warning');
       return;
     }
 
@@ -81,7 +86,9 @@ export default function UpdateModal({
         (p) => {
           setProgress(p);
         },
-        controller.signal
+        controller.signal,
+        settings.githubToken,
+        release.assetSha256
       );
       setStatus('ready');
       showToast?.('新版本下载完成，随时可立即重启更新', 'info');

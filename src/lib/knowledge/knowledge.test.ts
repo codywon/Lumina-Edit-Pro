@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseFrontmatter } from '../frontmatter';
 import {
   buildFrontmatter,
@@ -10,6 +10,7 @@ import {
   extractJsonLdMetadata,
   getExtensionFromContentType,
   getPlatformLabel,
+  localizeMarkdownAssets,
   prepareClippedDocument,
   scoreAndSelectArticleElement,
   WechatAdapter,
@@ -595,6 +596,48 @@ describe('Knowledge Sources & Web Clipper', () => {
       expect(result.markdown).not.toContain('推荐文章一链接');
       expect(result.markdown).not.toContain('隐私政策');
       expect(result.markdown).not.toContain('All rights reserved');
+    });
+  });
+
+  describe('Asset Localization Security & Status Checks', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('rejects path-traversal wx_fmt parameters with safe .png fallback', () => {
+      expect(getExtensionFromContentType('', 'https://mmbiz.qpic.cn/img?wx_fmt=png/../../evil.txt')).toBe('.png');
+      expect(getExtensionFromContentType('', 'https://mmbiz.qpic.cn/img?wx_fmt=webp')).toBe('.webp');
+    });
+
+    it('keeps original image URLs when remote server returns HTTP 403 or text/html error pages', async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response('<html>Forbidden</html>', {
+            status: 403,
+            headers: { 'Content-Type': 'text/html' },
+          })
+        )
+        .mockResolvedValueOnce(
+          new Response('<html>Blocked</html>', {
+            status: 200,
+            headers: { 'Content-Type': 'text/html; charset=utf-8' },
+          })
+        );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const md = '![img1](https://cdn.example.com/a.png)\n![img2](https://cdn.example.com/b.jpg)';
+      const savedCalls: string[] = [];
+      const res = await localizeMarkdownAssets(md, {
+        customSaveBinary: async (relPath) => {
+          savedCalls.push(relPath);
+        },
+      });
+
+      expect(res.localizedCount).toBe(0);
+      expect(res.failedCount).toBe(2);
+      expect(res.markdown).toBe(md);
+      expect(savedCalls).toHaveLength(0);
     });
   });
 });

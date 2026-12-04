@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import SettingsModal from './SettingsModal';
 import { ThemeProvider } from '../contexts/ThemeContext';
 import { SettingsProvider } from '../contexts/SettingsContext';
+import { CURRENT_APP_VERSION } from '../services/updater/client';
 
 vi.mock('framer-motion', () => {
   const createMotionComponent = (tag: keyof React.JSX.IntrinsicElements) =>
@@ -65,5 +66,14 @@ describe('SettingsModal editor presentation options', () => {
     expect(screen.queryByText('\u663e\u793a\u884c\u53f7')).not.toBeInTheDocument();
     expect(screen.getByText('\u6253\u5b57\u673a\u6a21\u5f0f')).toBeInTheDocument();
     expect(screen.getByText('\u4e13\u6ce8\u6a21\u5f0f')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '\u5916\u89c2' }));
+    expect(screen.queryByText('\u754c\u9762\u5b57\u4f53')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '\u6587\u4ef6\u4e0e\u94fe\u63a5' }));
+    expect(screen.queryByText('\u9ed8\u8ba4\u5bfc\u51fa\u683c\u5f0f')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '\u529f\u80fd' }));
+    expect(screen.getByText(`\u5f53\u524d\u7248\u672c\uff1av${CURRENT_APP_VERSION} (Release)`)).toBeInTheDocument();
   });
 });

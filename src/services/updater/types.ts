@@ -16,6 +16,7 @@ export interface ReleaseInfo {
   assetUrl: string;
   assetName: string;
   assetSize: number;
+  assetSha256?: string;
   htmlUrl: string;
 }
 

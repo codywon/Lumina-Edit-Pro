@@ -96,18 +96,59 @@ export async function listModels(baseUrl: string, apiKey: string, signal?: Abort
     .filter((item: AIModel) => item.id);
 }
 
-async function streamChatCompletion(request: ChatRequest, handlers: StreamHandlers) {
-  const response = await fetch(buildUrl(request.baseUrl, '/v1/chat/completions'), {
-    method: 'POST',
-    headers: buildHeaders(request.apiKey),
-    body: JSON.stringify({
-      model: request.model,
-      messages: request.messages,
-      stream: true,
-      temperature: request.temperature ?? 0.7,
-    }),
-    signal: request.signal,
-  });
+function parseSseChunk(
+  chunk: string,
+  onDelta: (delta: string) => void
+): { done: boolean } {
+  const lines = chunk
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  for (const line of lines) {
+    if (!line.startsWith('data:')) continue;
+    const data = line.replace(/^data:\s*/, '');
+    if (data === '[DONE]') {
+      return { done: true };
+    }
+    try {
+      const json = JSON.parse(data);
+      const delta = json?.choices?.[0]?.delta?.content ?? '';
+      if (delta) {
+        onDelta(delta);
+      }
+    } catch {
+      throw new AIClientError('stream', '流式数据解析失败');
+    }
+  }
+
+  return { done: false };
+}
+
+async function streamChatCompletion(
+  request: ChatRequest,
+  handlers: StreamHandlers,
+  onFirstDelta?: () => void
+) {
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(request.baseUrl, '/v1/chat/completions'), {
+      method: 'POST',
+      headers: buildHeaders(request.apiKey),
+      body: JSON.stringify({
+        model: request.model,
+        messages: request.messages,
+        stream: true,
+        temperature: request.temperature ?? 0.7,
+      }),
+      signal: request.signal,
+    });
+  } catch (err) {
+    if ((err as Error).name === 'AbortError') {
+      throw err;
+    }
+    throw new AIClientError('network', '流式网络连接失败', undefined, (err as Error).message);
+  }
 
   await handleResponse(response);
   if (!response.body) {
@@ -118,35 +159,36 @@ async function streamChatCompletion(request: ChatRequest, handlers: StreamHandle
   const decoder = new TextDecoder('utf-8');
   let fullText = '';
   let buffer = '';
+  let emittedAny = false;
+
+  const appendDelta = (delta: string) => {
+    if (!emittedAny) {
+      emittedAny = true;
+      onFirstDelta?.();
+    }
+    fullText += delta;
+    handlers.onDelta?.(delta);
+  };
 
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+      buffer = (buffer + decoder.decode(value, { stream: true })).replace(/\r\n/g, '\n');
       const chunks = buffer.split('\n\n');
       buffer = chunks.pop() ?? '';
 
       for (const chunk of chunks) {
-        const lines = chunk.split('\n').map((line) => line.trim()).filter(Boolean);
-        for (const line of lines) {
-          if (!line.startsWith('data:')) continue;
-          const data = line.replace(/^data:\s*/, '');
-          if (data === '[DONE]') {
-            return fullText;
-          }
-          try {
-            const json = JSON.parse(data);
-            const delta = json?.choices?.[0]?.delta?.content ?? '';
-            if (delta) {
-              fullText += delta;
-              handlers.onDelta?.(delta);
-            }
-          } catch {
-            throw new AIClientError('stream', '流式数据解析失败');
-          }
+        const res = parseSseChunk(chunk, appendDelta);
+        if (res.done) {
+          return fullText;
         }
       }
+    }
+
+    buffer = (buffer + decoder.decode()).replace(/\r\n/g, '\n');
+    if (buffer.trim()) {
+      parseSseChunk(buffer, appendDelta);
     }
   } catch (err) {
     if (err instanceof AIClientError) {
@@ -161,16 +203,28 @@ async function streamChatCompletion(request: ChatRequest, handlers: StreamHandle
   return fullText;
 }
 
+function shouldFallbackFromStream(error: unknown, hasDelta: boolean): boolean {
+  if (hasDelta) return false;
+  if ((error as Error | undefined)?.name === 'AbortError') return false;
+  if (error instanceof AIClientError) {
+    return error.type === 'stream' || error.type === 'unknown';
+  }
+  return true;
+}
+
 export async function createChatCompletion(
   request: ChatRequest,
   handlers: StreamHandlers = {}
 ): Promise<{ content: string; usedStream: boolean; usedFallback: boolean }> {
   if (request.stream) {
+    let hasDelta = false;
     try {
-      const content = await streamChatCompletion(request, handlers);
+      const content = await streamChatCompletion(request, handlers, () => {
+        hasDelta = true;
+      });
       return { content, usedStream: true, usedFallback: false };
     } catch (err) {
-      if ((err as Error).name === 'AbortError') {
+      if (!shouldFallbackFromStream(err, hasDelta)) {
         throw err;
       }
       handlers.onFallback?.();

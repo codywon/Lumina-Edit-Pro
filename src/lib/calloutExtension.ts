@@ -23,6 +23,17 @@ const CALLOUT_TITLES: Record<CalloutType, string> = {
   caution: 'Caution',
 };
 
+export function renderCalloutBadge(type: CalloutType, displayTitle: string): HTMLSpanElement {
+  const badge = document.createElement('span');
+  badge.className = `callout-badge callout-badge-${type}`;
+  badge.innerHTML = CALLOUT_ICONS[type];
+  const titleSpan = document.createElement('span');
+  titleSpan.className = 'callout-title';
+  titleSpan.textContent = displayTitle;
+  badge.appendChild(titleSpan);
+  return badge;
+}
+
 function createCalloutDecorations(doc: any): DecorationSet {
   const decorations: Decoration[] = [];
 
@@ -55,12 +66,7 @@ function createCalloutDecorations(doc: any): DecorationSet {
 
           // 3. Insert icon badge widget at the beginning of the header
           decorations.push(
-            Decoration.widget(pPos + 1, () => {
-              const badge = document.createElement('span');
-              badge.className = `callout-badge callout-badge-${type}`;
-              badge.innerHTML = `${CALLOUT_ICONS[type]}<span class="callout-title">${displayTitle}</span>`;
-              return badge;
-            }, { side: -1 })
+            Decoration.widget(pPos + 1, () => renderCalloutBadge(type, displayTitle), { side: -1 })
           );
         }
       }
@@ -70,15 +76,35 @@ function createCalloutDecorations(doc: any): DecorationSet {
   return DecorationSet.create(doc, decorations);
 }
 
-function checkDocHasBlockquotes(doc: any): boolean {
-  let has = false;
-  doc.descendants((node: any) => {
+function rangeTouchesBlockquote(doc: any, from: number, to: number): boolean {
+  const safeFrom = Math.max(0, Math.min(from, doc.content.size));
+  const safeTo = Math.max(safeFrom, Math.min(to, doc.content.size));
+  const $from = doc.resolve(safeFrom);
+  for (let d = $from.depth; d > 0; d--) {
+    if ($from.node(d).type.name === 'blockquote') {
+      return true;
+    }
+  }
+  let found = false;
+  doc.nodesBetween(safeFrom, safeTo, (node: any) => {
     if (node.type.name === 'blockquote') {
-      has = true;
+      found = true;
       return false;
     }
   });
-  return has;
+  return found;
+}
+
+function sliceContainsBlockquote(fragment: any): boolean {
+  if (!fragment || typeof fragment.descendants !== 'function') return false;
+  let found = false;
+  fragment.descendants((node: any) => {
+    if (node.type?.name === 'blockquote') {
+      found = true;
+      return false;
+    }
+  });
+  return found;
 }
 
 export const CalloutExtension = Extension.create({
@@ -97,30 +123,33 @@ export const CalloutExtension = Extension.create({
               return oldSet.map(tr.mapping, tr.doc);
             }
 
-            // High performance fast-path: if neither old nor new document contains blockquotes, bypass walk in O(1)
-            const oldHas = checkDocHasBlockquotes(oldState.doc);
-            const newHas = checkDocHasBlockquotes(newState.doc);
-            if (!oldHas && !newHas) {
-              return DecorationSet.empty;
+            // O(1) fast-path: inspect only changed step ranges instead of scanning the whole document twice
+            let touchesBlockquote = false;
+            for (let i = 0; i < tr.steps.length; i++) {
+              const step: any = tr.steps[i];
+              if (step.from === undefined || step.to === undefined) {
+                touchesBlockquote = true;
+                break;
+              }
+              if (
+                rangeTouchesBlockquote(tr.docs[i] ?? oldState.doc, step.from, step.to) ||
+                sliceContainsBlockquote(step.slice?.content)
+              ) {
+                touchesBlockquote = true;
+                break;
+              }
+              const stepEndInNew = tr.mapping.slice(i).map(step.to, 1);
+              const stepStartInNew = tr.mapping.slice(i).map(step.from, -1);
+              if (rangeTouchesBlockquote(newState.doc, stepStartInNew, stepEndInNew)) {
+                touchesBlockquote = true;
+                break;
+              }
             }
 
-            // If user is just typing inside normal text outside of blockquotes, map existing decorations in O(1)
-            let touchesBlockquote = false;
-            tr.steps.forEach((step: any) => {
-              if (step.from !== undefined && step.to !== undefined) {
-                const safePos = Math.min(step.from, newState.doc.content.size);
-                const $pos = newState.doc.resolve(safePos);
-                for (let d = $pos.depth; d > 0; d--) {
-                  if ($pos.node(d).type.name === 'blockquote') {
-                    touchesBlockquote = true;
-                    break;
-                  }
-                }
-              }
-            });
-
-            if (!touchesBlockquote && oldHas && newHas) {
-              return oldSet.map(tr.mapping, newState.doc);
+            if (!touchesBlockquote) {
+              return oldSet === DecorationSet.empty
+                ? DecorationSet.empty
+                : oldSet.map(tr.mapping, newState.doc);
             }
 
             return createCalloutDecorations(newState.doc);

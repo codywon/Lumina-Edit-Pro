@@ -54,6 +54,8 @@ export async function computeSha256(bytes: Uint8Array): Promise<string> {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(16, '0');
 }
 
+const ALLOWED_IMAGE_FORMATS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'avif']);
+
 /**
  * Infer correct image file extension from Content-Type or URL parameters
  */
@@ -76,21 +78,22 @@ export function getExtensionFromContentType(contentType: string, url: string): s
     case 'image/avif':
       return '.avif';
     default:
-      // Try from URL query params (e.g. wx_fmt=png or tp=webp)
+      // Try from URL query params (e.g. wx_fmt=png or tp=webp) with strict extension whitelist
       try {
         const parsed = new URL(url);
         const wxFmt = parsed.searchParams.get('wx_fmt') || parsed.searchParams.get('tp') || parsed.searchParams.get('format');
         if (wxFmt) {
-          const lowerFmt = wxFmt.toLowerCase();
-          if (lowerFmt === 'jpeg' || lowerFmt === 'jpg') return '.jpg';
-          return `.${lowerFmt}`;
+          const lowerFmt = wxFmt.toLowerCase().trim();
+          if (ALLOWED_IMAGE_FORMATS.has(lowerFmt)) {
+            return lowerFmt === 'jpeg' ? '.jpg' : `.${lowerFmt}`;
+          }
         }
         const pathname = parsed.pathname;
         const lastDot = pathname.lastIndexOf('.');
         if (lastDot !== -1) {
-          const ext = pathname.slice(lastDot).toLowerCase();
-          if (['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.avif'].includes(ext)) {
-            return ext === '.jpeg' ? '.jpg' : ext;
+          const ext = pathname.slice(lastDot + 1).toLowerCase();
+          if (ALLOWED_IMAGE_FORMATS.has(ext)) {
+            return ext === 'jpeg' ? '.jpg' : `.${ext}`;
           }
         }
       } catch {
@@ -147,6 +150,17 @@ export async function localizeMarkdownAssets(
             url: remoteUrl,
             headers,
           });
+
+          if (typeof downloadRes.status === 'number' && (downloadRes.status < 200 || downloadRes.status >= 300)) {
+            failedCount++;
+            return;
+          }
+
+          const cleanMime = (downloadRes.contentType || '').toLowerCase().split(';')[0].trim();
+          if (cleanMime && !cleanMime.startsWith('image/') && cleanMime !== 'application/octet-stream') {
+            failedCount++;
+            return;
+          }
 
           if (!downloadRes.bytes || downloadRes.bytes.length === 0) {
             failedCount++;

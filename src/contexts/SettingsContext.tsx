@@ -4,7 +4,6 @@ import { DEFAULT_SHORTCUTS, type ShortcutAction } from '../lib/shortcuts';
 
 interface Settings {
   // Appearance
-  uiFont: string;
   uiDensity: 'compact' | 'comfortable';
   themeColor: ThemeColor;
   customThemeColor: string;
@@ -20,7 +19,6 @@ interface Settings {
   // Files
   autoSave: boolean;
   autoSaveInterval: number;
-  defaultFormat: 'md' | 'html';
   imageStorageMode: 'filename-assets' | 'shared-assets' | 'custom';
   imageStoragePath: string;
 
@@ -36,7 +34,6 @@ interface Settings {
 }
 
 const defaultSettings: Settings = {
-  uiFont: 'Inter',
   uiDensity: 'comfortable',
   themeColor: 'orange',
   customThemeColor: '#ec5b13',
@@ -48,7 +45,6 @@ const defaultSettings: Settings = {
   focusMode: false,
   autoSave: false,
   autoSaveInterval: 3,
-  defaultFormat: 'md',
   imageStorageMode: 'filename-assets',
   imageStoragePath: '${filename}.assets',
   enableAI: true,
@@ -109,8 +105,15 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        const { showLineNumbers: _showLineNumbers, ...supportedSettings } = parsed as Settings & {
+        const {
+          showLineNumbers: _showLineNumbers,
+          uiFont: _uiFont,
+          defaultFormat: _defaultFormat,
+          ...supportedSettings
+        } = parsed as Settings & {
           showLineNumbers?: boolean;
+          uiFont?: string;
+          defaultFormat?: string;
         };
 
         const savedShortcuts = (supportedSettings as Partial<Settings>).shortcuts;

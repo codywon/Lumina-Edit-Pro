@@ -46,6 +46,16 @@ export interface SaveExportOptions {
   successLabel?: string;
 }
 
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...slice);
+  }
+  return btoa(binary);
+}
+
 /**
  * Pop up the native OS "Save As..." dialog (in Tauri desktop or File System Access API)
  * and write the exported bytes directly to the chosen path.
@@ -70,7 +80,7 @@ export async function saveExportedBytes(options: SaveExportOptions): Promise<boo
           defaultName: defaultFileName,
           filterName,
           extensions,
-          bytes: Array.from(bytes),
+          bytesBase64: uint8ArrayToBase64(bytes),
         },
       });
 

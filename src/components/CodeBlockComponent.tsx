@@ -40,7 +40,7 @@ async function getMermaid() {
       mermaidModule.initialize({
         startOnLoad: false,
         theme: 'dark',
-        securityLevel: 'loose',
+        securityLevel: 'strict',
         fontFamily: 'Inter, system-ui, sans-serif',
       });
     } catch (e) {
@@ -152,8 +152,10 @@ export default function CodeBlockComponent({
           throwOnError: false,
         });
         setMathHtml(html);
+        setRenderError(null);
       } catch (err: any) {
-        setMathHtml(`<span class="text-rose-400 text-xs">${err?.message || 'KaTeX 语法错误'}</span>`);
+        setMathHtml(null);
+        setRenderError(err?.message || 'KaTeX 语法错误');
       }
     });
 

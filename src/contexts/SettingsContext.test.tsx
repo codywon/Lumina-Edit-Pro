@@ -45,14 +45,20 @@ beforeEach(() => {
 });
 
 describe('SettingsContext defaults', () => {
-  it('no longer exposes a rich-text line number setting', () => {
+  it('no longer exposes removed line-number or dead uiFont/defaultFormat settings', () => {
+    localStorage.setItem('app-settings', JSON.stringify({ uiFont: 'Roboto', defaultFormat: 'html', fontSize: 15 }));
+
     render(
       <SettingsProvider>
         <SettingsProbe />
       </SettingsProvider>
     );
 
-    expect(screen.getByTestId('settings-json').textContent).not.toContain('showLineNumbers');
+    const text = screen.getByTestId('settings-json').textContent || '';
+    expect(text).not.toContain('showLineNumbers');
+    expect(text).not.toContain('uiFont');
+    expect(text).not.toContain('defaultFormat');
+    expect(text).toContain('"fontSize":15');
   });
 
   it('updates --editor-font-size on documentElement when fontSize changes', () => {

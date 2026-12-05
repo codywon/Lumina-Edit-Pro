@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { Markdown } from 'tiptap-markdown';
+import { SafeMarkdown } from './lib/safeMarkdownExtension';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import { Table } from '@tiptap/extension-table';
 import TableRow from '@tiptap/extension-table-row';
@@ -844,7 +844,7 @@ function AppContent() {
         return ReactNodeViewRenderer(ResizableImageComponent);
       },
     }),
-    Markdown,
+    SafeMarkdown,
     Table.configure({
       resizable: true,
       handleWidth: 7,

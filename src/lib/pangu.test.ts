@@ -80,6 +80,30 @@ describe('normalizeCjkEmphasis', () => {
     expect(normalizeCjkEmphasis('* 列表项 **内联加粗**')).toBe('* 列表项 **内联加粗**');
     expect(normalizeCjkEmphasis('***粗细混排***')).toBe('***粗细混排***');
     expect(normalizeCjkEmphasis('甲**备注：**')).toBe('甲**备注：**');
+    // Genuine indented code blocks (not nested lists/blockquotes) remain untouched.
+    expect(normalizeCjkEmphasis('    const a = "**13 个工具：**查环境";')).toBe(
+      '    const a = "**13 个工具：**查环境";'
+    );
+  });
+
+  it('handles nested indented lists/blockquotes, inner wildcards, and escaped asterisks', () => {
+    expect(normalizeCjkEmphasis('    - **适用范围：**养老机构')).toBe('    - **适用范围：** 养老机构');
+    expect(normalizeCjkEmphasis('\t1. **步骤：**执行')).toBe('\t1. **步骤：** 执行');
+    expect(normalizeCjkEmphasis('    > **说明：**内容')).toBe('    > **说明：** 内容');
+
+    expect(normalizeCjkEmphasis('**分辨率 1920*1080：**高清')).toBe('**分辨率 1920*1080：** 高清');
+    expect(normalizeCjkEmphasis('**所有 *.md 文件：**自动扫描')).toBe('**所有 *.md 文件：** 自动扫描');
+    expect(normalizeCjkEmphasis('\\*\\*字面量\\*\\* 与 **重点：**说明')).toBe(
+      '\\*\\*字面量\\*\\* 与 **重点：** 说明'
+    );
+
+    for (const sample of [
+      '- 父列表\n    - **适用范围：**养老机构',
+      '**分辨率 1920*1080：**高清',
+      '**支持 a*b 与 2*3：**说明',
+    ]) {
+      expect(rendersAsBold(sample), sample).toBe(true);
+    }
   });
 
   it('produces real <strong> output in markdown-it and marked for every CJK pattern', () => {

@@ -39,10 +39,18 @@ interface EmphasisPair {
   closeEnd: number;
 }
 
+function isEscaped(line: string, index: number): boolean {
+  let backslashes = 0;
+  for (let i = index - 1; i >= 0 && line[i] === '\\'; i -= 1) {
+    backslashes += 1;
+  }
+  return backslashes % 2 === 1;
+}
+
 /**
  * Pairs up `**` delimiter runs on a single line (greedy, left to right).
- * Runs longer/shorter than exactly two stars (`*`, `***`) are never touched, so literal
- * asterisks, bullet list markers and bold-italic combinations stay untouched.
+ * Escaped runs and standalone single `*` chars inside bold text are skipped so wildcards,
+ * multiplication signs, and italic/bullet markers do not abort or mispair bold spans.
  */
 function findEmphasisPairs(line: string): EmphasisPair[] {
   const pairs: EmphasisPair[] = [];
@@ -54,6 +62,12 @@ function findEmphasisPairs(line: string): EmphasisPair[] {
     const start = match.index;
     const end = start + match[0].length;
 
+    if (isEscaped(line, start)) {
+      continue;
+    }
+    if (match[0].length === 1) {
+      continue;
+    }
     if (match[0].length !== 2) {
       pending = null;
       continue;
@@ -196,7 +210,7 @@ export function normalizeCjkEmphasis(markdown: string): string {
       fenceMarker = fence[1];
       continue;
     }
-    if (/^(?: {4}|\t)/.test(line)) continue; // indented code block
+    if (/^(?: {4}|\t)/.test(line) && !/^\s+(?:[-*+]|\d+[.)]|>)\s/.test(line)) continue; // indented code block
     lines[i] = normalizeEmphasisInLine(line);
   }
 
